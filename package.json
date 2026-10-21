@@ -25,7 +25,9 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
+    "check:svelte": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
@@ -49,16 +51,18 @@
   "sideEffects": false,
   "peerDependencies": {
     "svelte": ">=4.0.0",
-    "vali-valid": ">=3.1.0"
+    "vali-valid": ">=4.3.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
     "@testing-library/svelte": "^5.3.1",
+    "@vitest/coverage-v8": "^2.1.9",
     "jsdom": "^25.0.0",
     "svelte": "^5.0.0",
+    "svelte-check": "^4.0.0",
     "tsup": "^8.0.0",
     "typescript": "^5.5.4",
-    "vali-valid": "^3.1.0",
+    "vali-valid": "file:../Vali-Valid",
     "vitest": "^2.1.9"
   }
 }
