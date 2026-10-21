@@ -21,7 +21,9 @@ export function makeGhostSchema(takenEmails: string[] = [], delayMs = 5) {
     });
 }
 
-export function makeGhostInitial(overrides: Record<string, unknown> = {}) {
+type GhostForm = ReturnType<typeof makeGhostSchema>['_output'];
+
+export function makeGhostInitial(overrides: Partial<GhostForm> = {}): GhostForm {
     return {
         fullName: '', email: '', age: 18, country: '', state: '', department: 'engineering',
         manager: '', startDate: new Date('2026-01-01'), salary: 0, isRemote: false,
