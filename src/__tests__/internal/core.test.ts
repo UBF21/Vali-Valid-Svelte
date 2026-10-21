@@ -329,6 +329,27 @@ describe('createFormCore', () => {
         expect(hasAsyncRules(loginSchema.shape, 'nonexistent')).toBe(false);
     });
 
+    it('trigger()\'s stale async result does not overwrite a fresher debounced result for the same field', async () => {
+        // Race: trigger('email') kicks off a SLOW (50ms) validator for the 'slow' value. Before
+        // it resolves, handleChange schedules a FASTER (10ms) debounced validation for 'fast',
+        // which correctly resolves first with no error. trigger()'s stale result must not then
+        // overwrite that fresh (correct) outcome when it finally settles.
+        const schema = vv.object({
+            email: vv.string().refine(async (v) => {
+                await new Promise((r) => setTimeout(r, v === 'slow' ? 50 : 10));
+                return v !== 'slow';
+            }, 'stale error'),
+        });
+        const core = createFormCore({ schema, initial: { email: 'slow' }, debounceMs: 5 });
+        const triggerPromise = core.trigger('email'); // starts the slow 50ms validation
+        core.handleChange('email', 'fast'); // bumps email's fieldEpoch, schedules the faster one
+        await new Promise((r) => setTimeout(r, 25)); // fast one (5ms debounce + 10ms) has settled
+        expect(core.getSnapshot().errors.email).toBeNull(); // fresh, correct result
+        await triggerPromise; // let the stale slow one settle too
+        expect(core.getSnapshot().errors.email).toBeNull(); // must still be the fresh result
+        core.destroy();
+    });
+
     it('.when() watcher with its OWN async rule reschedules with the debounce delay, not 0', async () => {
         const schema = vv.object({
             country: vv.string().required(),

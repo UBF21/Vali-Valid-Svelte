@@ -56,12 +56,15 @@ export function decrementInFlight(map: Map<string, number>, key: string): void {
 
 export function withTimeout<R>(p: Promise<R>, ms: number): Promise<R> {
     if (ms <= 0) return p;
-    let timerId: ReturnType<typeof setTimeout>;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<R>((_, reject) => {
         timerId = setTimeout(() => reject(new Error('[ValiValid] Async timeout')), ms);
     });
     return Promise.race([
-        p.then((v) => { clearTimeout(timerId!); return v; }, (e) => { clearTimeout(timerId!); throw e; }),
+        p.then(
+            (v) => { if (timerId) clearTimeout(timerId); return v; },
+            (e) => { if (timerId) clearTimeout(timerId); throw e; }
+        ),
         timeout,
     ]);
 }

@@ -1,10 +1,12 @@
 import type { FormCore, FormCoreOptions, FormErrors, Shape } from './types';
-import { computeIsValid, deepClone, toFullErrors, withTimeout } from './helpers';
+import { computeIsValid, decrementInFlight, deepClone, incrementInFlight, isStaleEpoch, toFullErrors, withTimeout } from './helpers';
 import {
     buildConfig, buildInitialState, patchState, subscribeState,
     type FormCoreConfig, type FormCoreState,
 } from './core-state';
-import { cancelAllAsync, cancelFieldAsync, hasAsyncRules, revalidateWatchers, runFieldValidation, setFieldError } from './core-async';
+import {
+    cancelAllAsync, cancelFieldAsync, checkIsValidating, hasAsyncRules, revalidateWatchers, runFieldValidation, setFieldError,
+} from './core-async';
 
 function handleChangeImpl<S extends Shape, T extends Record<string, any>, K extends keyof T>(
     state: FormCoreState<T>, config: FormCoreConfig<S, T>, field: K, value: T[K]
@@ -119,18 +121,25 @@ async function triggerImpl<S extends Shape, T extends Record<string, any>>(
         setFieldError(state, fieldKey, error);
         return state.snapshot.errors;
     }
+    const myFieldEpoch = state.fieldEpoch.get(fieldKey) ?? 0;
+    const myEpoch = state.epoch;
     const validateNow = () => config.fc.validateFieldAsync(field as keyof S, value, state.snapshot.form, config.parseOptions);
     const run = hasAsyncRules(config.fieldSchemas, fieldKey)
         ? () => withTimeout(validateNow(), config.asyncTimeout)
         : validateNow;
+    incrementInFlight(state.asyncInFlight, fieldKey);
     patchState(state, { isValidating: true });
     try {
-        setFieldError(state, fieldKey, await run());
+        const error = await run();
+        if (!isStaleEpoch({ current: state.epoch }, state.fieldEpoch, { field: fieldKey, epoch: myEpoch, fieldEpoch: myFieldEpoch })) {
+            setFieldError(state, fieldKey, error);
+        }
         return state.snapshot.errors;
     } catch {
         return state.snapshot.errors;
     } finally {
-        patchState(state, { isValidating: false });
+        decrementInFlight(state.asyncInFlight, fieldKey);
+        checkIsValidating(state);
     }
 }
 

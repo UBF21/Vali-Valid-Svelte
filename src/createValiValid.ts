@@ -7,8 +7,8 @@ import type { FormErrors, FormCoreOptions, Shape } from './internal/types';
 export interface CreateValiValidOptions<S extends Shape> extends FormCoreOptions<S> {}
 
 export interface CreateValiValidReturn<T extends Record<string, any>> {
-    form: Writable<T>;
-    errors: Writable<FormErrors<T>>;
+    form: Readable<T>;
+    errors: Readable<FormErrors<T>>;
     isValid: Readable<boolean>;
     isValidating: Readable<boolean>;
     isSubmitted: Readable<boolean>;
