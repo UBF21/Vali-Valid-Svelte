@@ -1,6 +1,6 @@
 # vali-valid-svelte
 
-Svelte adapter for [vali-valid](https://www.npmjs.com/package/vali-valid) — supports both **Svelte 4** (stores) and **Svelte 5** (runes).
+Svelte adapter for [vali-valid](https://www.npmjs.com/package/vali-valid) v4 — `createValiValid` for Svelte 4 stores and `useValiValid` for Svelte 5 runes, both built on `vali-valid/form`'s `FormController`.
 
 [![npm](https://img.shields.io/npm/v/vali-valid-svelte)](https://www.npmjs.com/package/vali-valid-svelte)
 [![license](https://img.shields.io/npm/l/vali-valid-svelte)](LICENSE)
@@ -13,7 +13,14 @@ Svelte adapter for [vali-valid](https://www.npmjs.com/package/vali-valid) — su
 npm install vali-valid-svelte vali-valid
 ```
 
-> **Note:** `vali-valid` must be version **≥ 3.1.0**.
+> **Note:** `vali-valid` must be version **≥ 4.3.0**.
+
+> **Breaking change vs. 1.x:** this release targets `vali-valid` v4's schema-first API
+> (`vv.object({...})`), not the v3 array-of-rules API (`validations: [...]`,
+> `rule().build()`). There is no automatic per-field value sanitization anymore (`form` always
+> holds raw values), and dynamic rule mutation (`addFieldValidation`/`removeFieldValidation`/
+> `setFieldValidations`/`clearFieldValidations`) is gone — use `.when()` on the schema for
+> conditional validation instead.
 
 ---
 
@@ -22,37 +29,41 @@ npm install vali-valid-svelte vali-valid
 | Adapter | Import path | Reactivity model |
 |---|---|---|
 | Svelte 4 | `vali-valid-svelte` | Svelte writable stores (`$form`, `$errors`) |
-| Svelte 5 | `vali-valid-svelte/svelte5` | Svelte 5 `$state` / `$derived` runes |
+| Svelte 5 | `vali-valid-svelte/svelte5` | Svelte 5 `$state`/`$derived` runes (requires a Svelte-aware bundler — SvelteKit or Vite + `@sveltejs/vite-plugin-svelte`) |
+
+Both wrap the same framework-agnostic internal core (`FormController` from `vali-valid/form`, plus
+debounce/submission-lifecycle handling) — identical options, identical method names. The only
+difference is how the returned state is exposed: writable stores (`$`-prefixed in templates) for
+`createValiValid`, plain reactive getters (no `$` prefix) for `useValiValid`.
 
 ---
 
 ## Svelte 4 — `createValiValid`
 
+### Quick start
+
 ```svelte
 <script>
   import { createValiValid } from 'vali-valid-svelte';
-  import { rule } from 'vali-valid';
+  import { vv } from 'vali-valid';
 
-  const { form, errors, isValid, handleChange, validate } = createValiValid({
-    initial: { email: '', password: '' },
-    validations: [
-      { field: 'email',    validations: rule().required().email().build() },
-      { field: 'password', validations: rule().required().minLength(8).build() },
-    ],
+  const loginSchema = vv.object({
+    email: vv.string().required().email(),
+    password: vv.string().required().minLength(8),
   });
 
-  async function onSubmit() {
-    const result = await validate();
-    if (result.isValid) {
-      console.log('Submit:', $form);
-    }
-  }
+  const { form, errors, isValid, handleChange, handleSubmit } = createValiValid({
+    schema: loginSchema,
+    initial: { email: '', password: '' },
+  });
+
+  const onSubmit = handleSubmit((values) => console.log('Submit:', values));
 </script>
 
 <form on:submit|preventDefault={onSubmit}>
   <div>
     <input placeholder="Email" value={$form.email}
-      on:input={e => handleChange('email', e.target.value)} />
+      on:input={(e) => handleChange('email', e.target.value)} />
     {#each ($errors.email || []) as msg}
       <p style="color:red">{msg}</p>
     {/each}
@@ -60,7 +71,7 @@ npm install vali-valid-svelte vali-valid
 
   <div>
     <input type="password" placeholder="Password" value={$form.password}
-      on:input={e => handleChange('password', e.target.value)} />
+      on:input={(e) => handleChange('password', e.target.value)} />
     {#each ($errors.password || []) as msg}
       <p style="color:red">{msg}</p>
     {/each}
@@ -70,39 +81,174 @@ npm install vali-valid-svelte vali-valid
 </form>
 ```
 
-`createValiValid` returns Svelte writable stores. Subscribe with the `$` prefix in templates or `get()` in script.
+`createValiValid` returns Svelte writable stores. Subscribe with the `$` prefix in templates or
+`get()` in script.
+
+### Async validation
+
+Use `.refine(async (value) => ...)` for server-side checks like username availability. `isValidating`
+is `true` while the async rule is pending, debounced via `debounceMs`.
+
+```svelte
+<script>
+  import { createValiValid } from 'vali-valid-svelte';
+  import { vv } from 'vali-valid';
+
+  const registerSchema = vv.object({
+    username: vv.string().required().minLength(3).maxLength(20).refine(
+      async (value) => {
+        const res = await fetch(`/api/users/check?username=${value}`);
+        const { available } = await res.json();
+        return available; // true = valid, false = invalid
+      },
+      'Username is already taken.'
+    ),
+    email: vv.string().required().email(),
+  });
+
+  const { form, errors, isValidating, handleChange } = createValiValid({
+    schema: registerSchema,
+    initial: { username: '', email: '' },
+    debounceMs: 400, // debounce async validators to avoid a request per keystroke
+  });
+</script>
+
+<div>
+  <input placeholder="Username" value={$form.username}
+    on:input={(e) => handleChange('username', e.target.value)} />
+  {#if $isValidating}<span>Checking…</span>{/if}
+  {#each ($errors.username || []) as msg}<p style="color:red">{msg}</p>{/each}
+</div>
+```
+
+### Conditional validation — `.when()`
+
+Dynamic rule mutation (`addFieldValidation`, etc.) is gone in v4 — express conditional fields
+directly on the schema instead:
+
+```svelte
+<script>
+  import { createValiValid } from 'vali-valid-svelte';
+  import { vv } from 'vali-valid';
+
+  const schema = vv.object({
+    country: vv.string().required(),
+    state: vv.string().when('country', { is: 'US', then: vv.string().required() }),
+  });
+
+  const { form, errors, handleChange } = createValiValid({
+    schema,
+    initial: { country: '', state: '' },
+  });
+</script>
+```
+
+### i18n — runtime locale switching
+
+`vali-valid` ships with built-in error messages in **EN, ES, PT, FR and DE**. Pass a per-instance
+`locale`, or call `setLocale()` on the core package to change the global default.
+
+```svelte
+<script>
+  import { createValiValid } from 'vali-valid-svelte';
+  import { vv } from 'vali-valid';
+
+  const schema = vv.object({
+    name: vv.string().required().minLength(3),
+    email: vv.string().required().email(),
+  });
+
+  const { form, errors, handleChange, validate } = createValiValid({
+    schema,
+    initial: { name: '', email: '' },
+    locale: 'es', // per-instance override — does not mutate the global locale
+  });
+</script>
+
+<div>
+  <input placeholder="Name" value={$form.name}
+    on:input={(e) => handleChange('name', e.target.value)} />
+  {#each ($errors.name || []) as msg}<p>{msg}</p>{/each}
+
+  <button on:click={() => validate()}>Validate</button>
+</div>
+```
+
+### criteriaMode
+
+Control whether all failing rules are returned or only the first one per field.
+
+```svelte
+<script>
+  import { createValiValid } from 'vali-valid-svelte';
+  import { vv } from 'vali-valid';
+
+  // Default: 'all' — all failing rules returned as string[]
+  // 'firstError' — only the first failing rule returned
+
+  const { errors } = createValiValid({
+    schema: vv.object({ password: vv.string().required().minLength(8) }),
+    initial: { password: '' },
+    criteriaMode: 'firstError', // stops at the first failing rule
+  });
+</script>
+```
+
+### Server-side errors
+
+After a form submission that returns a 422 from the API, merge server errors directly into the
+adapter's state:
+
+```svelte
+<script>
+  import { createValiValid } from 'vali-valid-svelte';
+
+  const { form, setServerErrors } = createValiValid({ schema, initial });
+
+  async function onSubmit() {
+    const res = await api.register($form);
+    if (res.status === 422) {
+      setServerErrors({
+        email: ['Email is already in use.'],
+        username: ['Username is reserved.'],
+      });
+    }
+  }
+</script>
+```
 
 ---
 
 ## Svelte 5 — `useValiValid`
 
-Import from the `vali-valid-svelte/svelte5` subpath. Requires a Svelte-aware bundler (SvelteKit or Vite + `@sveltejs/vite-plugin-svelte`).
+Import from the `vali-valid-svelte/svelte5` subpath. Requires a Svelte-aware bundler (SvelteKit or
+Vite + `@sveltejs/vite-plugin-svelte`). Same options, same method names as `createValiValid` —
+only the returned state is plain reactive properties instead of stores (no `$` prefix, no `get()`).
+
+### Quick start
 
 ```svelte
 <script>
   import { useValiValid } from 'vali-valid-svelte/svelte5';
-  import { rule } from 'vali-valid';
+  import { vv } from 'vali-valid';
 
-  const { form, errors, isValid, handleChange, validate } = useValiValid({
-    initial: { email: '', password: '' },
-    validations: [
-      { field: 'email',    validations: rule().required().email().build() },
-      { field: 'password', validations: rule().required().minLength(8).build() },
-    ],
+  const loginSchema = vv.object({
+    email: vv.string().required().email(),
+    password: vv.string().required().minLength(8),
   });
 
-  async function onSubmit() {
-    const result = await validate();
-    if (result.isValid) {
-      console.log('Submit:', form);
-    }
-  }
+  const { form, errors, isValid, handleChange, handleSubmit } = useValiValid({
+    schema: loginSchema,
+    initial: { email: '', password: '' },
+  });
+
+  const onSubmit = handleSubmit((values) => console.log('Submit:', values));
 </script>
 
-<form onsubmit={e => { e.preventDefault(); onSubmit(); }}>
+<form onsubmit={(e) => { e.preventDefault(); onSubmit(); }}>
   <div>
     <input placeholder="Email" value={form.email}
-      oninput={e => handleChange('email', e.target.value)} />
+      oninput={(e) => handleChange('email', e.target.value)} />
     {#each (errors.email || []) as msg}
       <p style="color:red">{msg}</p>
     {/each}
@@ -110,7 +256,7 @@ Import from the `vali-valid-svelte/svelte5` subpath. Requires a Svelte-aware bun
 
   <div>
     <input type="password" placeholder="Password" value={form.password}
-      oninput={e => handleChange('password', e.target.value)} />
+      oninput={(e) => handleChange('password', e.target.value)} />
     {#each (errors.password || []) as msg}
       <p style="color:red">{msg}</p>
     {/each}
@@ -120,154 +266,123 @@ Import from the `vali-valid-svelte/svelte5` subpath. Requires a Svelte-aware bun
 </form>
 ```
 
-`useValiValid` returns plain reactive objects backed by `$state`/`$derived`. Access properties directly — no `$` prefix or `get()` needed.
+`useValiValid` returns plain reactive objects backed by `$state`/`$derived`. Access properties
+directly — no `$` prefix or `get()` needed.
 
----
-
-## Async validation
+### Async validation
 
 ```svelte
 <script>
-  import { createValiValid } from 'vali-valid-svelte';
-  import { rule } from 'vali-valid';
+  import { useValiValid } from 'vali-valid-svelte/svelte5';
+  import { vv } from 'vali-valid';
 
-  const { form, errors, isValidating, handleChange, validate } = createValiValid({
-    initial: { username: '', email: '' },
-    validations: [
-      {
-        field: 'username',
-        validations: rule()
-          .required()
-          .minLength(3)
-          .asyncPattern(
-            async (value) => {
-              const res = await fetch(`/api/users/check?username=${value}`);
-              const { available } = await res.json();
-              return available;
-            },
-            'Username is already taken.'
-          )
-          .build(),
+  const registerSchema = vv.object({
+    username: vv.string().required().minLength(3).maxLength(20).refine(
+      async (value) => {
+        const res = await fetch(`/api/users/check?username=${value}`);
+        const { available } = await res.json();
+        return available;
       },
-      { field: 'email', validations: rule().required().email().build() },
-    ],
+      'Username is already taken.'
+    ),
+    email: vv.string().required().email(),
+  });
+
+  const { form, errors, isValidating, handleChange } = useValiValid({
+    schema: registerSchema,
+    initial: { username: '', email: '' },
     debounceMs: 400,
   });
 </script>
 
 <div>
-  <input placeholder="Username" value={$form.username}
-    on:input={e => handleChange('username', e.target.value)} />
-  {#if $isValidating}<span>Checking…</span>{/if}
-  {#each ($errors.username || []) as msg}<p style="color:red">{msg}</p>{/each}
+  <input placeholder="Username" value={form.username}
+    oninput={(e) => handleChange('username', e.target.value)} />
+  {#if isValidating}<span>Checking…</span>{/if}
+  {#each (errors.username || []) as msg}<p style="color:red">{msg}</p>{/each}
 </div>
 ```
 
----
-
-## i18n — runtime locale switching
-
-`vali-valid` ships with built-in error messages in **EN, ES, PT, FR and DE**.
+### Conditional validation — `.when()`
 
 ```svelte
 <script>
-  import { createValiValid } from 'vali-valid-svelte';
-  import { rule, setLocale } from 'vali-valid';
+  import { useValiValid } from 'vali-valid-svelte/svelte5';
+  import { vv } from 'vali-valid';
 
-  const locales = ['en', 'es', 'pt', 'fr', 'de'];
-  let locale = 'en';
-
-  const { form, errors, handleChange, validate } = createValiValid({
-    initial: { name: '', email: '' },
-    validations: [
-      { field: 'name',  validations: rule().required().minLength(3).build() },
-      { field: 'email', validations: rule().required().email().build() },
-    ],
+  const schema = vv.object({
+    country: vv.string().required(),
+    state: vv.string().when('country', { is: 'US', then: vv.string().required() }),
   });
 
-  async function switchLocale(l) {
-    locale = l;
-    setLocale(l);
-    await validate();
-  }
+  const { form, errors, handleChange } = useValiValid({
+    schema,
+    initial: { country: '', state: '' },
+  });
+</script>
+```
+
+### i18n — runtime locale switching
+
+```svelte
+<script>
+  import { useValiValid } from 'vali-valid-svelte/svelte5';
+  import { vv } from 'vali-valid';
+
+  const schema = vv.object({
+    name: vv.string().required().minLength(3),
+    email: vv.string().required().email(),
+  });
+
+  const { form, errors, handleChange, validate } = useValiValid({
+    schema,
+    initial: { name: '', email: '' },
+    locale: 'es', // per-instance override — does not mutate the global locale
+  });
 </script>
 
 <div>
-  {#each locales as l}
-    <button on:click={() => switchLocale(l)}
-      style="font-weight:{locale===l?'bold':'normal'}">
-      {l.toUpperCase()}
-    </button>
-  {/each}
+  <input placeholder="Name" value={form.name}
+    oninput={(e) => handleChange('name', e.target.value)} />
+  {#each (errors.name || []) as msg}<p>{msg}</p>{/each}
 
-  <input placeholder="Name" value={$form.name}
-    on:input={e => handleChange('name', e.target.value)} />
-  {#each ($errors.name || []) as msg}<p>{msg}</p>{/each}
-
-  <button on:click={() => validate()}>Validate ({locale.toUpperCase()})</button>
+  <button onclick={() => validate()}>Validate</button>
 </div>
 ```
 
----
-
-## Server-side errors
+### criteriaMode
 
 ```svelte
 <script>
-  const { setServerErrors } = createValiValid({ ... });
+  import { useValiValid } from 'vali-valid-svelte/svelte5';
+  import { vv } from 'vali-valid';
+
+  const { errors } = useValiValid({
+    schema: vv.object({ password: vv.string().required().minLength(8) }),
+    initial: { password: '' },
+    criteriaMode: 'firstError', // stops at the first failing rule
+  });
+</script>
+```
+
+### Server-side errors
+
+```svelte
+<script>
+  import { useValiValid } from 'vali-valid-svelte/svelte5';
+
+  const { form, setServerErrors } = useValiValid({ schema, initial });
 
   async function onSubmit() {
-    const res = await api.register($form);
+    const res = await api.register(form);
     if (res.status === 422) {
-      setServerErrors({ email: ['Email is already in use.'] });
+      setServerErrors({
+        email: ['Email is already in use.'],
+        username: ['Username is reserved.'],
+      });
     }
   }
 </script>
-```
-
----
-
-## Dynamic rules
-
-Add, replace, or remove validation rules on a field at runtime — useful for multi-step forms or conditional validation logic.
-
-```svelte
-<script>
-  import { createValiValid } from 'vali-valid-svelte';
-  import { rule } from 'vali-valid';
-
-  const { form, errors, handleChange, addFieldValidation, removeFieldValidation, setFieldValidations, clearFieldValidations } = createValiValid({
-    initial: { phone: '', promoCode: '' },
-    validations: [
-      { field: 'phone', validations: rule().required().build() },
-    ],
-  });
-
-  // Add a pattern rule to an existing field
-  function requireMobileFormat() {
-    addFieldValidation('phone', rule().pattern(/^(\+\d{1,3})?\d{9,15}$/, 'Enter a valid phone number.').build());
-  }
-
-  // Swap all rules on a field (e.g. promo code becomes required on a later step)
-  function enablePromoValidation() {
-    setFieldValidations('promoCode', rule().required().minLength(6).build());
-  }
-
-  // Remove all rules (field becomes optional)
-  function makePromoOptional() {
-    clearFieldValidations('promoCode');
-  }
-</script>
-
-<div>
-  <input placeholder="Phone" value={$form.phone}
-    on:input={e => handleChange('phone', e.target.value)} />
-  {#each ($errors.phone || []) as msg}<p style="color:red">{msg}</p>{/each}
-
-  <button on:click={requireMobileFormat}>Require mobile format</button>
-  <button on:click={enablePromoValidation}>Enable promo code</button>
-  <button on:click={makePromoOptional}>Make promo optional</button>
-</div>
 ```
 
 ---
@@ -278,8 +393,8 @@ Both `createValiValid` and `useValiValid` accept the same options object.
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `initial` | `T` | required | Initial form values |
-| `validations` | `FieldValidationConfig<T>[]` | `[]` | Validation rules per field |
+| `schema` | `ObjectSchema<S>` | required | The form's schema — built with `vv.object({...})` |
+| `initial` | `ObjectSchema<S>['_output']` | required | Initial form values (stored as-is, no sanitization) |
 | `locale` | `string` | global locale | Per-instance locale override (`'en'`, `'es'`, `'pt'`, `'fr'`, `'de'`) |
 | `criteriaMode` | `'all' \| 'firstError'` | `'all'` | Return all errors or stop at first |
 | `validateOnMount` | `boolean` | `false` | Run full validation immediately on mount |
@@ -292,32 +407,31 @@ Both `createValiValid` and `useValiValid` accept the same options object.
 
 ## Returned API
 
-Both adapters expose the same methods. For Svelte 4, state properties are writable stores — use `$` prefix in templates. For Svelte 5, they are plain reactive objects.
+Both adapters expose the same properties/methods. For Svelte 4, state properties are writable
+stores — use the `$` prefix in templates. For Svelte 5, they are plain reactive getters.
 
 | Property / Method | Type | Description |
 |---|---|---|
 | `form` | `Writable<T>` / `T` | Current form values |
-| `errors` | `Writable<…>` / reactive | Current validation errors per field |
-| `isValid` | `Readable<boolean>` / `boolean` | `true` when there are no errors |
-| `isValidating` | `Readable<boolean>` / `boolean` | `true` while an async validator is running |
-| `isSubmitted` | `Readable<boolean>` / `boolean` | `true` after the first `validate()` call |
-| `submitCount` | `Readable<number>` / `number` | Number of times `validate()` has been called |
-| `touchedFields` | store / reactive | Fields that have been interacted with |
-| `dirtyFields` | store / reactive | Fields whose value differs from `initial` |
-| `handleChange(field, value)` | `void` | Update a field value and trigger validation |
-| `handleBlur(field)` | `void` | Mark a field as touched and trigger blur validation |
-| `validate()` | `Promise<{ isValid: boolean; errors: … }>` | Validate the entire form |
-| `trigger(field?)` | `Promise<void>` | Validate one field or the whole form |
-| `reset(newInitial?)` | `void` | Reset form and errors to initial (or new) values |
-| `setValues(values)` | `void` | Patch multiple field values without validation |
+| `errors` | `Writable<FormErrors<T>>` / `FormErrors<T>` | Current validation errors per field |
+| `isValid` | `Readable<boolean>` / `boolean` | `true` when all validated fields are null (valid) or untouched |
+| `isValidating` | `Readable<boolean>` / `boolean` | `true` while async validation is in progress |
+| `isSubmitted` | `Readable<boolean>` / `boolean` | `true` after the first `handleSubmit()` call |
+| `isSubmitting` | `Readable<boolean>` / `boolean` | `true` while `handleSubmit()` is executing |
+| `submitCount` | `Readable<number>` / `number` | Number of times `handleSubmit()` has been called |
+| `touchedFields` | `Readable<Set<keyof T>>` / `Set<keyof T>` | Fields the user has blurred at least once |
+| `dirtyFields` | `Readable<Set<keyof T>>` / `Set<keyof T>` | Fields whose value differs from the initial value |
+| `handleChange(field, value)` | `void` | Update a field value and optionally trigger validation |
+| `handleBlur(field)` | `void` | Mark a field as touched and optionally trigger blur validation |
+| `validate()` | `Promise<FormErrors<T>>` | Run full validation (sync + async) on all fields |
+| `reset(initial?)` | `void` | Reset form to initial values and clear all errors/state |
+| `handleSubmit(onSubmit)` | `(e?) => Promise<void>` | Wraps a submit handler: validates first, calls handler only if valid |
 | `setServerErrors(errors)` | `void` | Merge server-side errors into the error state |
-| `clearErrors(field?)` | `void` | Clear one field's error or all errors |
-| `getValues()` | `T` | Snapshot of the current form values |
-| `addFieldValidation(field, rules)` | `void` | Add validation rules to a field at runtime |
-| `removeFieldValidation(field, type)` | `void` | Remove a specific rule type from a field |
-| `setFieldValidations(field, rules)` | `void` | Replace all rules for a field |
-| `clearFieldValidations(field)` | `void` | Remove all rules from a field |
-| `destroy()` | `void` | Cancel pending async work (called automatically on component destroy) |
+| `setValues(values)` | `void` | Programmatically set one or more field values |
+| `trigger(field?)` | `Promise<FormErrors<T>>` | Manually trigger validation for a field or all fields |
+| `clearErrors(field?)` | `void` | Clear one field's error (or all errors) |
+| `getValues()` | `T` | Deep clone of the current form state |
+| `destroy()` | `void` | Cancel pending async work and unsubscribe (called automatically on component destroy) |
 
 ---
 
@@ -326,7 +440,7 @@ Both adapters expose the same methods. For Svelte 4, state properties are writab
 | Peer dependency | Minimum version |
 |---|---|
 | `svelte` | `4.0.0` |
-| `vali-valid` | `3.1.0` |
+| `vali-valid` | `4.3.0` |
 
 ---
 
