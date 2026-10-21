@@ -63,4 +63,44 @@ describe('useValiValid (Svelte 5 runes)', () => {
         render(TestForm, { options: { schema: loginSchema, initial: { email: 'a@a.com', name: 'abc' } } });
         expect(screen.getByTestId('getValues').textContent).toBe(JSON.stringify({ email: 'a@a.com', name: 'abc' }));
     });
+
+    it('isSubmitting is true while onSubmit is pending, then false once it settles', async () => {
+        const onSubmit = vi.fn(() => new Promise<void>((r) => setTimeout(r, 30)));
+        render(TestForm, { options: { schema: loginSchema, initial: { email: 'a@a.com', name: 'abc' } }, onSubmit });
+        expect(screen.getByTestId('isSubmitting').textContent).toBe('false');
+        fireEvent.click(screen.getByTestId('submit')); // not awaited — need to observe mid-flight
+        await waitFor(() => expect(screen.getByTestId('isSubmitting').textContent).toBe('true'));
+        await waitFor(() => expect(screen.getByTestId('isSubmitting').textContent).toBe('false'));
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    it('handleBlur marks a field as touched', async () => {
+        render(TestForm, { options: { schema: loginSchema, initial: { email: '', name: '' } } });
+        expect(screen.getByTestId('touchedFields').textContent).toBe('[]');
+        await fireEvent.click(screen.getByTestId('blur-email'));
+        await waitFor(() => expect(screen.getByTestId('touchedFields').textContent).toBe('["email"]'));
+    });
+
+    it('handleChange marks a field as dirty once it differs from its initial value', async () => {
+        render(TestForm, { options: { schema: loginSchema, initial: { email: 'a@a.com', name: 'abc' } } });
+        expect(screen.getByTestId('dirtyFields').textContent).toBe('[]');
+        await fireEvent.input(screen.getByTestId('email-input'), { target: { value: 'changed@test.com' } });
+        await fireEvent.click(screen.getByTestId('handleChange-email'));
+        await waitFor(() => expect(screen.getByTestId('dirtyFields').textContent).toBe('["email"]'));
+    });
+
+    it('setServerErrors merges server-provided errors into current errors', async () => {
+        render(TestForm, { options: { schema: loginSchema, initial: { email: 'a@a.com', name: 'abc' } } });
+        await fireEvent.click(screen.getByTestId('setServerErrors'));
+        await waitFor(() => expect(screen.getByTestId('errors').textContent).toContain('server error'));
+    });
+
+    it('setValues updates multiple fields and re-validates them', async () => {
+        render(TestForm, { options: { schema: loginSchema, initial: { email: '', name: '' } } });
+        await fireEvent.click(screen.getByTestId('setValues'));
+        // dirtyFields/errors read reactive snapshot state and reflect setValues' patch+validation;
+        // getValues() is a plain (non-reactive) call to the engine and isn't re-rendered here.
+        await waitFor(() => expect(screen.getByTestId('dirtyFields').textContent).toBe('["name"]'));
+        expect(screen.getByTestId('errors').textContent).toBe('{"name":null}');
+    });
 });

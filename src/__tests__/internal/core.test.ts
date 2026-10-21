@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { vv } from 'vali-valid';
 import { createFormCore } from '../../internal/core';
+import { hasAsyncRules } from '../../internal/core-async';
 
 const loginSchema = vv.object({
     email: vv.string().required().email(),
@@ -187,6 +188,60 @@ describe('createFormCore', () => {
         expect(run).not.toHaveBeenCalled();
     });
 
+    it('trigger(field) cancels a pending debounce timer so the original scheduled validation never lands', async () => {
+        let calls = 0;
+        const schema = vv.object({
+            email: vv.string().refine(async () => { calls += 1; return true; }, 'should not fire twice'),
+        });
+        const core = createFormCore({ schema, initial: { email: '' }, debounceMs: 50 });
+        core.handleChange('email', 'x@x.com'); // schedules a debounce timer, does not fire yet
+        await core.trigger('email'); // cancelFieldAsync must clear that timer (core-async.ts:16)
+        // Wait past the original 50ms debounce window — if the timer survived, calls would be 2.
+        await new Promise((r) => setTimeout(r, 80));
+        expect(calls).toBe(1); // only trigger()'s own immediate validateFieldAsync call
+        core.destroy();
+    });
+
+    it('debounced async validation leaves the existing error untouched when the validator rejects', async () => {
+        const schema = vv.object({
+            email: vv.string().refine(async () => { throw new Error('db down'); }, 'unreachable'),
+        });
+        const core = createFormCore({ schema, initial: { email: 'x' }, debounceMs: 10 });
+        core.handleChange('email', 'y'); // schedules via scheduleAsyncField, settles via runScheduledAsyncField's catch
+        await new Promise((r) => setTimeout(r, 60));
+        expect(core.getSnapshot().errors.email).toBeUndefined(); // unchanged, not crashed, not a new error
+        expect(core.getSnapshot().isValidating).toBe(false);
+        core.destroy();
+    });
+
+    it('.when()-dependent watcher reschedules through the async branch when the schema is async-tainted', async () => {
+        const schema = vv.object({
+            email: vv.string().refine(async () => { await new Promise((r) => setTimeout(r, 5)); return true; }, 'async'),
+            country: vv.string().required(),
+            state: vv.string().when('country', { is: 'US', then: vv.string().required() }),
+        });
+        const core = createFormCore({ schema, initial: { email: '', country: '', state: '' }, debounceMs: 0 });
+        core.handleChange('state', ''); // not required yet, country isn't 'US' — routed through scheduleAsyncField too (delay 0)
+        await new Promise((r) => setTimeout(r, 50));
+        expect(core.getSnapshot().errors.state).toBeNull();
+        core.handleChange('country', 'US'); // schemaHasAsync is true (email), routes state's watcher through scheduleAsyncField
+        await new Promise((r) => setTimeout(r, 50));
+        expect(core.getSnapshot().errors.state).toEqual(expect.arrayContaining([expect.any(String)]));
+        core.destroy();
+    });
+
+    it('trigger(field) on a field with no own async rule, in an async-tainted schema, resolves via the bare validateNow branch', async () => {
+        const schema = vv.object({
+            email: vv.string().refine(async () => { await new Promise((r) => setTimeout(r, 5)); return true; }, 'async'),
+            country: vv.string().required(),
+        });
+        const core = createFormCore({ schema, initial: { email: '', country: '' } });
+        const result = await core.trigger('country'); // country has no own async rule -> run = validateNow (bare)
+        expect(result.country).toEqual(expect.arrayContaining([expect.any(String)])); // success path return
+        expect(core.getSnapshot().isValidating).toBe(false);
+        core.destroy();
+    });
+
     it('validateOnMount runs validate() once, asynchronously', async () => {
         const core = createFormCore({ schema: loginSchema, initial: { email: '', name: '' }, validateOnMount: true });
         expect(core.getSnapshot().errors).toEqual({}); // not yet — deferred to a microtask
@@ -195,6 +250,95 @@ describe('createFormCore', () => {
         // 4 ticks observed), not 1 — known timing-sensitivity, not a correctness bug.
         for (let i = 0; i < 8; i++) await Promise.resolve();
         expect(core.getSnapshot().errors.email).toEqual(expect.arrayContaining([expect.any(String)]));
+        core.destroy();
+    });
+
+    it('handleChange back to the initial value removes the field from dirtyFields', () => {
+        const core = createFormCore({ schema: loginSchema, initial: { email: 'a@a.com', name: 'abc' } });
+        core.handleChange('email', 'changed@test.com');
+        expect(core.getSnapshot().dirtyFields.has('email')).toBe(true);
+        core.handleChange('email', 'a@a.com'); // back to dirtyBase value
+        expect(core.getSnapshot().dirtyFields.has('email')).toBe(false);
+        core.destroy();
+    });
+
+    it('validateOnSubmit skips per-field validation on handleChange until the form is submitted once', () => {
+        const core = createFormCore({ schema: loginSchema, initial: { email: '', name: '' }, validateOnSubmit: true });
+        core.handleChange('email', 'not-an-email'); // isSubmitted is false -> skipValidation
+        expect(core.getSnapshot().errors.email).toBeUndefined();
+        core.destroy();
+    });
+
+    it('validateOnBlur runs validation on handleBlur immediately', () => {
+        const core = createFormCore({ schema: loginSchema, initial: { email: '', name: '' }, validateOnBlur: true });
+        core.handleChange('email', 'not-an-email'); // validateOnBlur skips handleChange's own validation
+        expect(core.getSnapshot().errors.email).toBeUndefined();
+        core.handleBlur('email');
+        expect(core.getSnapshot().errors.email).toEqual(expect.arrayContaining([expect.any(String)]));
+        core.destroy();
+    });
+
+    it('handleSubmit forwards the event to preventDefault when one is supplied', async () => {
+        const core = createFormCore({ schema: loginSchema, initial: { email: 'a@a.com', name: 'abc' } });
+        const preventDefault = vi.fn();
+        await core.handleSubmit(vi.fn())({ preventDefault } as unknown as Event);
+        expect(preventDefault).toHaveBeenCalledTimes(1);
+        core.destroy();
+    });
+
+    it('handleSubmit ignores a re-entrant call while a submit is already in flight', async () => {
+        const core = createFormCore({ schema: loginSchema, initial: { email: 'a@a.com', name: 'abc' } });
+        const onSubmit = vi.fn();
+        const submitHandler = core.handleSubmit(onSubmit);
+        const first = submitHandler();
+        const second = submitHandler(); // submitLock is already true -> early return
+        await Promise.all([first, second]);
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        expect(core.getSnapshot().submitCount).toBe(1);
+        core.destroy();
+    });
+
+    it('trigger() with no field argument runs a full validate()', async () => {
+        const core = createFormCore({ schema: loginSchema, initial: { email: '', name: '' } });
+        const errors = await core.trigger();
+        expect(errors.email).toEqual(expect.arrayContaining([expect.any(String)]));
+        expect(errors.name).toEqual(expect.arrayContaining([expect.any(String)]));
+        core.destroy();
+    });
+
+    it('destroy() while an async validation is in flight also turns isValidating off', async () => {
+        const core = createFormCore({
+            schema: asyncEmailSchema(['taken@test.com'], 30), initial: { email: '' }, debounceMs: 0,
+        });
+        core.handleChange('email', 'taken@test.com');
+        expect(core.getSnapshot().isValidating).toBe(true);
+        core.destroy();
+        expect(core.getSnapshot().isValidating).toBe(false);
+    });
+
+    it('setValues back to the initial value removes the field from dirtyFields', () => {
+        const core = createFormCore({ schema: loginSchema, initial: { email: 'a@a.com', name: 'abc' } });
+        core.setValues({ email: 'changed@test.com' });
+        expect(core.getSnapshot().dirtyFields.has('email')).toBe(true);
+        core.setValues({ email: 'a@a.com' }); // back to dirtyBase value
+        expect(core.getSnapshot().dirtyFields.has('email')).toBe(false);
+        core.destroy();
+    });
+
+    it('hasAsyncRules returns false for a field name absent from the schema', () => {
+        expect(hasAsyncRules(loginSchema.shape, 'nonexistent')).toBe(false);
+    });
+
+    it('.when() watcher with its OWN async rule reschedules with the debounce delay, not 0', async () => {
+        const schema = vv.object({
+            country: vv.string().required(),
+            state: vv.string().when('country', { is: 'US', then: vv.string().required() })
+                .refine(async () => { await new Promise((r) => setTimeout(r, 5)); return true; }, 'async state'),
+        });
+        const core = createFormCore({ schema, initial: { country: '', state: '' }, debounceMs: 20 });
+        core.handleChange('country', 'US'); // reschedules watcher 'state' via scheduleAsyncField with delay=debounceMs
+        await new Promise((r) => setTimeout(r, 60));
+        expect(core.getSnapshot().errors.state).toEqual(expect.arrayContaining([expect.any(String)]));
         core.destroy();
     });
 });

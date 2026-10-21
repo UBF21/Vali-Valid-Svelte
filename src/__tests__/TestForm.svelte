@@ -17,6 +17,9 @@
     <span data-testid="submitCount">{form.submitCount}</span>
     <span data-testid="isValidating">{form.isValidating}</span>
     <span data-testid="isSubmitted">{form.isSubmitted}</span>
+    <span data-testid="isSubmitting">{form.isSubmitting}</span>
+    <span data-testid="touchedFields">{JSON.stringify(Array.from(form.touchedFields))}</span>
+    <span data-testid="dirtyFields">{JSON.stringify(Array.from(form.dirtyFields))}</span>
     <span data-testid="getValues">{JSON.stringify(form.getValues())}</span>
     <span data-testid="triggerResult">{JSON.stringify(triggerResult)}</span>
 
@@ -33,4 +36,8 @@
     <button data-testid="trigger-name" onclick={async () => { triggerResult = await form.trigger('name'); }}>trigger name</button>
 
     <button data-testid="clearErrors-all" onclick={() => form.clearErrors()}>clearErrors all</button>
+
+    <button data-testid="blur-email" onclick={() => form.handleBlur('email')}>blur email</button>
+    <button data-testid="setServerErrors" onclick={() => form.setServerErrors({ email: ['server error'] })}>setServerErrors</button>
+    <button data-testid="setValues" onclick={() => form.setValues({ name: 'serverName' })}>setValues</button>
 </div>

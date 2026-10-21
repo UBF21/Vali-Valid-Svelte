@@ -11,7 +11,7 @@ export default defineConfig({
             provider: 'v8',
             reporter: ['text'],
             thresholds: { lines: 95, functions: 95, branches: 90, statements: 95 },
-            exclude: ['**/*.svelte', 'src/__tests__/**', 'src/index.ts', '**/*.config.*'],
+            exclude: ['**/*.svelte', 'src/__tests__/**', 'src/index.ts', '**/*.config.*', 'src/internal/types.ts'],
         },
     },
 });
