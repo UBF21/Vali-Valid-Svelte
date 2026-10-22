@@ -225,6 +225,15 @@ Import from the `vali-valid-svelte/svelte5` subpath. Requires a Svelte-aware bun
 Vite + `@sveltejs/vite-plugin-svelte`). Same options, same method names as `createValiValid` —
 only the returned state is plain reactive properties instead of stores (no `$` prefix, no `get()`).
 
+> **Never destructure the object `useValiValid()` returns.** It exposes its reactive state as
+> `get` accessors on a single object (`vvForm.errors`, `vvForm.isValid`, ...) — this is how any
+> Svelte 5 composable has to expose reactive state across a module boundary, since `$state`/
+> `$derived` bindings only stay reactive within the file the compiler instruments them in. Writing
+> `const { errors, isValid } = useValiValid({...})` reads each accessor exactly once and freezes
+> the result at that instant — your template silently stops updating, with no error. Keep the
+> returned object whole (`const vvForm = useValiValid({...})`) and always read through it
+> (`vvForm.errors`, `vvForm.isValid`), the same way you'd use `this` on a class instance.
+
 ### Quick start
 
 ```svelte
@@ -237,37 +246,38 @@ only the returned state is plain reactive properties instead of stores (no `$` p
     password: vv.string().required().minLength(8),
   });
 
-  const { form, errors, isValid, handleChange, handleSubmit } = useValiValid({
+  const vvForm = useValiValid({
     schema: loginSchema,
     initial: { email: '', password: '' },
   });
 
-  const onSubmit = handleSubmit((values) => console.log('Submit:', values));
+  const onSubmit = vvForm.handleSubmit((values) => console.log('Submit:', values));
 </script>
 
 <form onsubmit={(e) => { e.preventDefault(); onSubmit(); }}>
   <div>
-    <input placeholder="Email" value={form.email}
-      oninput={(e) => handleChange('email', e.target.value)} />
-    {#each (errors.email || []) as msg}
+    <input placeholder="Email" value={vvForm.form.email}
+      oninput={(e) => vvForm.handleChange('email', e.target.value)} />
+    {#each (vvForm.errors.email || []) as msg}
       <p style="color:red">{msg}</p>
     {/each}
   </div>
 
   <div>
-    <input type="password" placeholder="Password" value={form.password}
-      oninput={(e) => handleChange('password', e.target.value)} />
-    {#each (errors.password || []) as msg}
+    <input type="password" placeholder="Password" value={vvForm.form.password}
+      oninput={(e) => vvForm.handleChange('password', e.target.value)} />
+    {#each (vvForm.errors.password || []) as msg}
       <p style="color:red">{msg}</p>
     {/each}
   </div>
 
-  <button type="submit" disabled={!isValid}>Login</button>
+  <button type="submit" disabled={!vvForm.isValid}>Login</button>
 </form>
 ```
 
-`useValiValid` returns plain reactive objects backed by `$state`/`$derived`. Access properties
-directly — no `$` prefix or `get()` needed.
+`useValiValid` returns a single object whose properties are `get` accessors backed by `$state`/
+`$derived` internally — read every property through the returned reference (`vvForm.form`,
+`vvForm.errors`, ...), never destructure it (see the warning above).
 
 ### Async validation
 
@@ -288,7 +298,7 @@ directly — no `$` prefix or `get()` needed.
     email: vv.string().required().email(),
   });
 
-  const { form, errors, isValidating, handleChange } = useValiValid({
+  const vvForm = useValiValid({
     schema: registerSchema,
     initial: { username: '', email: '' },
     debounceMs: 400,
@@ -296,10 +306,10 @@ directly — no `$` prefix or `get()` needed.
 </script>
 
 <div>
-  <input placeholder="Username" value={form.username}
-    oninput={(e) => handleChange('username', e.target.value)} />
-  {#if isValidating}<span>Checking…</span>{/if}
-  {#each (errors.username || []) as msg}<p style="color:red">{msg}</p>{/each}
+  <input placeholder="Username" value={vvForm.form.username}
+    oninput={(e) => vvForm.handleChange('username', e.target.value)} />
+  {#if vvForm.isValidating}<span>Checking…</span>{/if}
+  {#each (vvForm.errors.username || []) as msg}<p style="color:red">{msg}</p>{/each}
 </div>
 ```
 
@@ -315,7 +325,7 @@ directly — no `$` prefix or `get()` needed.
     state: vv.string().when('country', { is: 'US', then: vv.string().required() }),
   });
 
-  const { form, errors, handleChange } = useValiValid({
+  const vvForm = useValiValid({
     schema,
     initial: { country: '', state: '' },
   });
@@ -334,7 +344,7 @@ directly — no `$` prefix or `get()` needed.
     email: vv.string().required().email(),
   });
 
-  const { form, errors, handleChange, validate } = useValiValid({
+  const vvForm = useValiValid({
     schema,
     initial: { name: '', email: '' },
     locale: 'es', // per-instance override — does not mutate the global locale
@@ -342,11 +352,11 @@ directly — no `$` prefix or `get()` needed.
 </script>
 
 <div>
-  <input placeholder="Name" value={form.name}
-    oninput={(e) => handleChange('name', e.target.value)} />
-  {#each (errors.name || []) as msg}<p>{msg}</p>{/each}
+  <input placeholder="Name" value={vvForm.form.name}
+    oninput={(e) => vvForm.handleChange('name', e.target.value)} />
+  {#each (vvForm.errors.name || []) as msg}<p>{msg}</p>{/each}
 
-  <button onclick={() => validate()}>Validate</button>
+  <button onclick={() => vvForm.validate()}>Validate</button>
 </div>
 ```
 
@@ -357,7 +367,7 @@ directly — no `$` prefix or `get()` needed.
   import { useValiValid } from 'vali-valid-svelte/svelte5';
   import { vv } from 'vali-valid';
 
-  const { errors } = useValiValid({
+  const vvForm = useValiValid({
     schema: vv.object({ password: vv.string().required().minLength(8) }),
     initial: { password: '' },
     criteriaMode: 'firstError', // stops at the first failing rule
@@ -371,12 +381,12 @@ directly — no `$` prefix or `get()` needed.
 <script>
   import { useValiValid } from 'vali-valid-svelte/svelte5';
 
-  const { form, setServerErrors } = useValiValid({ schema, initial });
+  const vvForm = useValiValid({ schema, initial });
 
   async function onSubmit() {
-    const res = await api.register(form);
+    const res = await api.register(vvForm.form);
     if (res.status === 422) {
-      setServerErrors({
+      vvForm.setServerErrors({
         email: ['Email is already in use.'],
         username: ['Username is reserved.'],
       });
