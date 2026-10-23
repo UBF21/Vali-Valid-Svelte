@@ -13,6 +13,9 @@ function handleChangeImpl<S extends Shape, T extends Record<string, any>, K exte
 ): void {
     const nextForm = { ...state.snapshot.form, [field]: value };
     const nextDirty = new Set(state.snapshot.dirtyFields);
+    // Reference equality, not deep equality — assigning a new-but-deep-equal object/array/Date
+    // to a field marks it dirty even if its content matches the baseline. Known, accepted
+    // limitation (same as the v3 engine and the sibling React/Vue rewrites).
     if (value !== state.dirtyBase[field]) nextDirty.add(field); else nextDirty.delete(field);
     patchState(state, { form: nextForm, dirtyFields: nextDirty });
     const skipValidation = config.validateOnBlur || (config.validateOnSubmit && !state.snapshot.isSubmitted);
