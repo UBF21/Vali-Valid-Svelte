@@ -2,13 +2,14 @@
 // parse. Type-checked instead by `svelte-check` (see package.json's `check:svelte` script).
 import type { ObjectSchema } from 'vali-valid';
 import { createFormCore } from './internal/core';
-import type { FormCoreOptions, FormErrors, Shape } from './internal/types';
+import type { FormCoreOptions, FormErrors, FormWarnings, Shape } from './internal/types';
 
 export interface UseValiValidOptions<S extends Shape> extends FormCoreOptions<S> {}
 
 export interface UseValiValidReturn<T extends Record<string, any>> {
     readonly form: T;
     readonly errors: FormErrors<T>;
+    readonly warnings: FormWarnings<T>;
     readonly isValid: boolean;
     readonly isValidating: boolean;
     readonly isSubmitted: boolean;
@@ -55,6 +56,7 @@ export function useValiValid<S extends Shape>(
     return {
         get form() { return snapshot.form; },
         get errors() { return snapshot.errors; },
+        get warnings() { return snapshot.warnings; },
         get isValid() { return snapshot.isValid; },
         get isValidating() { return snapshot.isValidating; },
         get isSubmitted() { return snapshot.isSubmitted; },

@@ -1,11 +1,11 @@
 import type { FormCore, FormCoreOptions, FormErrors, Shape } from './types';
-import { computeIsValid, decrementInFlight, deepClone, incrementInFlight, isStaleEpoch, toFullErrors, withTimeout } from './helpers';
+import { computeIsValid, decrementInFlight, deepClone, incrementInFlight, isStaleEpoch, toFullErrors, toFullWarnings, withTimeout } from './helpers';
 import {
     buildConfig, buildInitialState, patchState, subscribeState,
     type FormCoreConfig, type FormCoreState,
 } from './core-state';
 import {
-    cancelAllAsync, cancelFieldAsync, checkIsValidating, hasAsyncRules, revalidateWatchers, runFieldValidation, setFieldError,
+    cancelAllAsync, cancelFieldAsync, checkIsValidating, hasAsyncRules, revalidateWatchers, runFieldValidation, setFieldResult,
 } from './core-async';
 
 function handleChangeImpl<S extends Shape, T extends Record<string, any>, K extends keyof T>(
@@ -42,7 +42,8 @@ async function validateImpl<S extends Shape, T extends Record<string, any>>(
     try {
         const result = await config.fc.validateAllAsync(state.snapshot.form, config.parseOptions);
         const allErrors = toFullErrors<T>(config.fc, config.fieldNames, result);
-        if (state.epoch === myEpoch) patchState(state, { errors: allErrors });
+        const allWarnings = toFullWarnings<T>(config.fc, config.fieldNames, result);
+        if (state.epoch === myEpoch) patchState(state, { errors: allErrors, warnings: allWarnings });
         return allErrors;
     } finally {
         if (state.epoch === myEpoch) patchState(state, { isValidating: false });
@@ -59,7 +60,7 @@ function resetImpl<S extends Shape, T extends Record<string, any>>(
     cancelAllAsync(state);
     state.epoch += 1;
     patchState(state, {
-        form: next, errors: {}, isValidating: false, isSubmitted: false,
+        form: next, errors: {}, warnings: {}, isValidating: false, isSubmitted: false,
         isSubmitting: false, submitCount: 0, touchedFields: new Set(), dirtyFields: new Set(),
     });
 }
@@ -120,22 +121,22 @@ async function triggerImpl<S extends Shape, T extends Record<string, any>>(
     revalidateWatchers(state, config, fieldKey);
     const value = state.snapshot.form[field];
     if (!config.schemaHasAsync) {
-        const error = config.fc.validateField(field as keyof S, value, state.snapshot.form, config.parseOptions);
-        setFieldError(state, fieldKey, error);
+        const result = config.fc.validateFieldWithWarnings(field as keyof S, value, state.snapshot.form, config.parseOptions);
+        setFieldResult(state, fieldKey, result);
         return state.snapshot.errors;
     }
     const myFieldEpoch = state.fieldEpoch.get(fieldKey) ?? 0;
     const myEpoch = state.epoch;
-    const validateNow = () => config.fc.validateFieldAsync(field as keyof S, value, state.snapshot.form, config.parseOptions);
+    const validateNow = () => config.fc.validateFieldWithWarningsAsync(field as keyof S, value, state.snapshot.form, config.parseOptions);
     const run = hasAsyncRules(config.fieldSchemas, fieldKey)
         ? () => withTimeout(validateNow(), config.asyncTimeout)
         : validateNow;
     incrementInFlight(state.asyncInFlight, fieldKey);
     patchState(state, { isValidating: true });
     try {
-        const error = await run();
+        const result = await run();
         if (!isStaleEpoch({ current: state.epoch }, state.fieldEpoch, { field: fieldKey, epoch: myEpoch, fieldEpoch: myFieldEpoch })) {
-            setFieldError(state, fieldKey, error);
+            setFieldResult(state, fieldKey, result);
         }
         return state.snapshot.errors;
     } catch {
@@ -147,8 +148,15 @@ async function triggerImpl<S extends Shape, T extends Record<string, any>>(
 }
 
 function clearErrorsImpl<T extends Record<string, any>>(state: FormCoreState<T>, field?: keyof T): void {
-    if (field !== undefined) setFieldError(state, String(field), null);
-    else patchState(state, { errors: {} });
+    if (field !== undefined) {
+        const key = String(field);
+        patchState(state, {
+            errors: { ...state.snapshot.errors, [key]: null } as FormErrors<T>,
+            warnings: { ...state.snapshot.warnings, [key]: [] },
+        });
+    } else {
+        patchState(state, { errors: {}, warnings: {} });
+    }
 }
 
 function getValuesImpl<T extends Record<string, any>>(state: FormCoreState<T>): T {

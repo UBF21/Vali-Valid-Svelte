@@ -9,6 +9,11 @@ export type Shape = Record<string, Schema<unknown, any>>;
  * one or more error messages. */
 export type FormErrors<T> = { [K in keyof T]?: string[] | null };
 
+/** Per-field non-blocking (`'warning'`/`'info'`-severity) messages — `undefined` = untouched,
+ * `string[]` (possibly empty) once validated at least once. Unlike `FormErrors`, `null` is never
+ * used: a field with no warnings is `[]`, not `null`, so callers can unconditionally render it. */
+export type FormWarnings<T> = { [K in keyof T]?: string[] };
+
 export interface FormCoreOptions<S extends Shape> {
     /** The form's schema — built with `vv.object({...})`. */
     schema: ObjectSchema<S>;
@@ -28,6 +33,9 @@ export interface FormCoreOptions<S extends Shape> {
     validateOnMount?: boolean;
     /** Timeout (ms) for async validators. Validators that exceed this are rejected. Default: 10000 */
     asyncTimeout?: number;
+    /** Restricts which `.refine()`/`.superRefine()`/`.check()` calls run, by `ruleSet` tag — see
+     * `ParseOptions.ruleSets`. Untagged checks always run regardless of this option. */
+    ruleSets?: string[];
 }
 
 /** Everything a consumer (a Svelte store layer or a runes layer) needs to render a form, bundled
@@ -35,6 +43,7 @@ export interface FormCoreOptions<S extends Shape> {
 export interface FormSnapshot<T> {
     form: T;
     errors: FormErrors<T>;
+    warnings: FormWarnings<T>;
     isValid: boolean;
     isValidating: boolean;
     isSubmitted: boolean;

@@ -16,6 +16,7 @@
 <div>
     <span data-testid="isValid">{form.isValid}</span>
     <span data-testid="errors">{JSON.stringify(form.errors)}</span>
+    <span data-testid="warnings">{JSON.stringify(form.warnings)}</span>
     <span data-testid="submitCount">{form.submitCount}</span>
     <span data-testid="isValidating">{form.isValidating}</span>
     <span data-testid="isSubmitted">{form.isSubmitted}</span>

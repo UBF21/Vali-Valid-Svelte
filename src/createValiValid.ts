@@ -2,13 +2,14 @@ import { writable, type Readable, type Writable } from 'svelte/store';
 import { onDestroy } from 'svelte';
 import type { ObjectSchema } from 'vali-valid';
 import { createFormCore } from './internal/core';
-import type { FormErrors, FormCoreOptions, Shape } from './internal/types';
+import type { FormErrors, FormCoreOptions, FormWarnings, Shape } from './internal/types';
 
 export interface CreateValiValidOptions<S extends Shape> extends FormCoreOptions<S> {}
 
 export interface CreateValiValidReturn<T extends Record<string, any>> {
     form: Readable<T>;
     errors: Readable<FormErrors<T>>;
+    warnings: Readable<FormWarnings<T>>;
     isValid: Readable<boolean>;
     isValidating: Readable<boolean>;
     isSubmitted: Readable<boolean>;
@@ -41,6 +42,7 @@ export function createValiValid<S extends Shape>(
 
     const form: Writable<T> = writable(initialSnapshot.form);
     const errors: Writable<FormErrors<T>> = writable(initialSnapshot.errors);
+    const warnings: Writable<FormWarnings<T>> = writable(initialSnapshot.warnings);
     const isValid: Writable<boolean> = writable(initialSnapshot.isValid);
     const isValidating: Writable<boolean> = writable(initialSnapshot.isValidating);
     const isSubmitted: Writable<boolean> = writable(initialSnapshot.isSubmitted);
@@ -54,6 +56,7 @@ export function createValiValid<S extends Shape>(
     const unsubscribeCore = core.subscribe((snapshot) => {
         form.set(snapshot.form);
         errors.set(snapshot.errors);
+        warnings.set(snapshot.warnings);
         isValid.set(snapshot.isValid);
         isValidating.set(snapshot.isValidating);
         isSubmitted.set(snapshot.isSubmitted);
@@ -78,7 +81,7 @@ export function createValiValid<S extends Shape>(
     }
 
     return {
-        form, errors, isValid, isValidating, isSubmitted, isSubmitting, submitCount, touchedFields, dirtyFields,
+        form, errors, warnings, isValid, isValidating, isSubmitted, isSubmitting, submitCount, touchedFields, dirtyFields,
         handleChange: core.handleChange,
         handleBlur: core.handleBlur,
         validate: core.validate,

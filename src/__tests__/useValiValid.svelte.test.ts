@@ -20,6 +20,16 @@ const asyncTagsSchema = vv.object({
     tags: vv.array(vv.string().refine(async (v: string) => v !== 'banned', 'Tag is banned')),
 });
 
+const stepSchema = vv.object({
+    email: vv.string().refine((v: string) => v.length > 0, 'Email required', { ruleSet: 'step1' }),
+    name: vv.string().refine((v: string) => v.length > 0, 'Name required', { ruleSet: 'step2' }),
+});
+
+const warnSchema = vv.object({
+    email: vv.string(),
+    name: vv.string().refine((v: string) => v.length >= 12, 'Name is weak', { severity: 'warning' }),
+});
+
 describe('useValiValid (Svelte 5 runes)', () => {
     it('initializes with isValid true and no errors', () => {
         render(TestForm, { options: { schema: loginSchema, initial: { email: '', name: '' } } });
@@ -144,5 +154,20 @@ describe('useValiValid (Svelte 5 runes)', () => {
         render(TestForm, { options: { schema: asyncTagsSchema, initial: { email: '', name: '', tags: [] } } });
         await fireEvent.click(screen.getByTestId('validateArrayItemAsync'));
         await waitFor(() => expect(screen.getByTestId('arrayItemAsyncResult').textContent).toContain('Tag is banned'));
+    });
+
+    it('ruleSets restricts validation to only the tagged subset', async () => {
+        render(TestForm, { options: { schema: stepSchema, initial: { email: '', name: '' }, ruleSets: ['step1'] } });
+        await fireEvent.click(screen.getByTestId('validate'));
+        await waitFor(() => expect(screen.getByTestId('errors').textContent).toContain('Email required'));
+        expect(screen.getByTestId('errors').textContent).toContain('"name":null'); // step2 check skipped
+    });
+
+    it('a warning-only issue shows up in warnings but not in errors', async () => {
+        render(TestForm, { options: { schema: warnSchema, initial: { email: '', name: 'short' } } });
+        await fireEvent.input(screen.getByTestId('name-input'), { target: { value: 'short' } });
+        await fireEvent.click(screen.getByTestId('handleChange-name'));
+        await waitFor(() => expect(screen.getByTestId('warnings').textContent).toContain('Name is weak'));
+        expect(screen.getByTestId('errors').textContent).toContain('"name":null');
     });
 });

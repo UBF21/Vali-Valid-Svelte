@@ -1,4 +1,4 @@
-import type { FormErrors, Shape } from './types';
+import type { FormErrors, FormWarnings, Shape } from './types';
 import { decrementInFlight, incrementInFlight, isStaleEpoch, withTimeout } from './helpers';
 import { patchState, type FormCoreConfig, type FormCoreState } from './core-state';
 
@@ -30,10 +30,15 @@ export function hasAsyncRules<S extends Shape>(fieldSchemas: S, field: string): 
     return fieldSchema ? fieldSchema._hasAsync : false;
 }
 
-export function setFieldError<T extends Record<string, any>>(
-    state: FormCoreState<T>, field: string, error: string[] | null
+/** Writes BOTH this field's errors and warnings from a single `validateFieldWithWarnings(Async)`
+ * result in one `patchState()` call — one notify instead of two. */
+export function setFieldResult<T extends Record<string, any>>(
+    state: FormCoreState<T>, field: string, result: { errors: string[] | null; warnings: string[] }
 ): void {
-    patchState(state, { errors: { ...state.snapshot.errors, [field]: error } as FormErrors<T> });
+    patchState(state, {
+        errors: { ...state.snapshot.errors, [field]: result.errors } as FormErrors<T>,
+        warnings: { ...state.snapshot.warnings, [field]: result.warnings } as FormWarnings<T>,
+    });
 }
 
 /** The settled half of `scheduleAsyncField` — split out so the debounce `setTimeout` callback
@@ -47,14 +52,14 @@ async function runScheduledAsyncField<S extends Shape, T extends Record<string, 
     try {
         // Reads state.snapshot.form at SETTLE time, not schedule time — a sibling field edited
         // during this field's debounce window must not validate against stale data.
-        const error = await withTimeout(
-            config.fc.validateFieldAsync(field as keyof S, value, state.snapshot.form, config.parseOptions),
+        const result = await withTimeout(
+            config.fc.validateFieldWithWarningsAsync(field as keyof S, value, state.snapshot.form, config.parseOptions),
             config.asyncTimeout
         );
         const stale = isStaleEpoch(
             { current: state.epoch }, state.fieldEpoch, { field, epoch: myEpoch, fieldEpoch: myFieldEpoch }
         );
-        if (!stale) setFieldError(state, field, error);
+        if (!stale) setFieldResult(state, field, result);
     } catch {
         // leave existing error — "network hiccup keeps the last known-good error" contract
     } finally {
@@ -90,8 +95,8 @@ export function revalidateWatchers<S extends Shape, T extends Record<string, any
     config.fc.watchersOf(field).forEach((wf) => {
         const value = (state.snapshot.form as Record<string, unknown>)[wf];
         if (!config.schemaHasAsync) {
-            const error = config.fc.validateField(wf as keyof S, value, state.snapshot.form, config.parseOptions);
-            setFieldError(state, wf, error);
+            const result = config.fc.validateFieldWithWarnings(wf as keyof S, value, state.snapshot.form, config.parseOptions);
+            setFieldResult(state, wf, result);
         } else {
             const delay = hasAsyncRules(config.fieldSchemas, wf) ? config.debounceMs : 0;
             scheduleAsyncField(state, config, wf, value, delay);
@@ -108,8 +113,8 @@ export function runFieldValidation<S extends Shape, T extends Record<string, any
     state: FormCoreState<T>, config: FormCoreConfig<S, T>, field: string, value: unknown
 ): void {
     if (!config.schemaHasAsync) {
-        const error = config.fc.validateField(field as keyof S, value, state.snapshot.form, config.parseOptions);
-        setFieldError(state, field, error);
+        const result = config.fc.validateFieldWithWarnings(field as keyof S, value, state.snapshot.form, config.parseOptions);
+        setFieldResult(state, field, result);
     } else {
         const delay = hasAsyncRules(config.fieldSchemas, field) ? config.debounceMs : 0;
         scheduleAsyncField(state, config, field, value, delay);

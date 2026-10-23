@@ -141,4 +141,41 @@ describe('createValiValid', () => {
         expect(await f.validateArrayItemAsync('tags', 'ok')).toBeNull();
         f.destroy();
     });
+
+    it('ruleSets restricts validation to only the tagged subset', async () => {
+        const stepSchema = vv.object({
+            email: vv.string().refine((v: string) => v.length > 0, 'Email required', { ruleSet: 'step1' }),
+            name: vv.string().refine((v: string) => v.length > 0, 'Name required', { ruleSet: 'step2' }),
+        });
+        const f = createValiValid({ schema: stepSchema, initial: { email: '', name: '' }, ruleSets: ['step1'] });
+        const errors = await f.validate();
+        expect(errors.email).toEqual(['Email required']);
+        expect(errors.name).toBeNull(); // untagged-for-step1 check skipped, not run
+        f.destroy();
+    });
+
+    it('a warning-only issue shows up in warnings but not in errors', () => {
+        const warnSchema = vv.object({
+            password: vv.string().refine((v: string) => v.length >= 12, 'Password is weak', { severity: 'warning' }),
+        });
+        const f = createValiValid({ schema: warnSchema, initial: { password: 'short' } });
+        f.handleChange('password', 'short');
+        expect(get(f.errors).password).toBeNull();
+        expect(get(f.warnings).password).toEqual(['Password is weak']);
+        expect(get(f.isValid)).toBe(true);
+        f.destroy();
+    });
+
+    it('a field with both an error and a warning splits them correctly', () => {
+        const mixedSchema = vv.object({
+            password: vv.string()
+                .refine((v: string) => v.length >= 4, 'Password too short')
+                .refine((v: string) => v.length >= 12, 'Password is weak', { severity: 'warning' }),
+        });
+        const f = createValiValid({ schema: mixedSchema, initial: { password: '' } });
+        f.handleChange('password', 'ab');
+        expect(get(f.errors).password).toEqual(['Password too short']);
+        expect(get(f.warnings).password).toEqual(['Password is weak']);
+        f.destroy();
+    });
 });

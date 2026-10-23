@@ -3,6 +3,25 @@
 All notable changes to vali-valid-svelte are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
+## [2.2.0] — 2026-10-23
+
+### Added
+- `ruleSets?: string[]` option on both `createValiValid` and `useValiValid` — restricts which
+  `.refine()`/`.superRefine()` checks tagged with `{ ruleSet: '...' }` actually run during a parse
+  (e.g. a multi-step wizard validating only the current step's rules). Threaded straight into the
+  `ParseOptions` object passed to every `FormController` call, same as `criteriaMode`/`locale`.
+  Untagged checks always run regardless of this option (`vali-valid@4.7.2`'s existing convention).
+- `warnings` on both adapters' return value (`Readable<FormWarnings<T>>` on `createValiValid`,
+  a reactive getter on `useValiValid`) — per-field non-blocking (`'warning'`/`'info'`-severity)
+  messages, populated from `FormController.validateFieldWithWarnings()`/
+  `validateFieldWithWarningsAsync()` (one parse per field, same as before — these just also
+  return the non-blocking subset instead of discarding it). Whole-form `validate()` also fills
+  `warnings` for every field via `FormController.flattenWarnings()`, including on a successful
+  submit. A field's warnings default to `[]` once validated at least once, never `null`.
+
+### Notes
+- `peerDependencies.vali-valid` requires `>=4.7.2`.
+
 ## [2.1.0] — 2026-10-22
 
 ### Added

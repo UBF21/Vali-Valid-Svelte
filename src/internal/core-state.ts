@@ -61,11 +61,11 @@ export function buildConfig<S extends Shape, T extends Record<string, any>>(
 ): FormCoreConfig<S, T> {
     const {
         schema, validateOnBlur = false, validateOnSubmit = false, debounceMs = 0,
-        criteriaMode = 'all', locale, asyncTimeout = 10_000,
+        criteriaMode = 'all', locale, asyncTimeout = 10_000, ruleSets,
     } = options;
     return {
         fc: new FormController(schema),
-        parseOptions: { criteriaMode, locale },
+        parseOptions: { criteriaMode, locale, ruleSets },
         fieldNames: Object.keys(schema.shape),
         fieldSchemas: schema.shape,
         schemaHasAsync: schema._hasAsync,
@@ -79,6 +79,7 @@ export function buildInitialState<T extends Record<string, any>>(originalInitial
         snapshot: {
             form: deepClone(originalInitial),
             errors: {},
+            warnings: {},
             isValid: true,
             isValidating: false,
             isSubmitted: false,

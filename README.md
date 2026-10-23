@@ -194,6 +194,57 @@ Control whether all failing rules are returned or only the first one per field.
 </script>
 ```
 
+### ruleSets — validate a subset of checks
+
+Useful for a multi-step wizard that needs only the current step's rules active, without
+maintaining separate schema instances per step:
+
+```svelte
+<script>
+  import { createValiValid } from 'vali-valid-svelte';
+  import { vv } from 'vali-valid';
+
+  const schema = vv.object({
+    email: vv.string().required().email()
+      .refine((v) => v.length > 0, 'Email is required', { ruleSet: 'step1' }),
+    plan: vv.string()
+      .refine((v) => v.length > 0, 'Plan is required', { ruleSet: 'step2' }),
+  });
+
+  const { validate } = createValiValid({
+    schema,
+    initial: { email: '', plan: '' },
+    ruleSets: ['step1'], // only step1-tagged checks run; untagged checks always run too
+  });
+</script>
+```
+
+### warnings — non-blocking messages
+
+A `.refine()`/`.superRefine()` tagged with `{ severity: 'warning' }` (or `'info'`) never fails
+validation — it shows up in `warnings`, not `errors`, and never flips `isValid` to `false`:
+
+```svelte
+<script>
+  import { createValiValid } from 'vali-valid-svelte';
+  import { vv } from 'vali-valid';
+
+  const schema = vv.object({
+    password: vv.string().required().minLength(8)
+      .refine((v) => v.length >= 12, 'Consider a longer password', { severity: 'warning' }),
+  });
+
+  const { form, errors, warnings, handleChange } = createValiValid({
+    schema,
+    initial: { password: '' },
+  });
+</script>
+
+<input value={$form.password} on:input={(e) => handleChange('password', e.target.value)} />
+{#each ($errors.password || []) as msg}<p style="color:red">{msg}</p>{/each}
+{#each ($warnings.password || []) as msg}<p style="color:orange">{msg}</p>{/each}
+```
+
 ### Server-side errors
 
 After a form submission that returns a 422 from the API, merge server errors directly into the
@@ -458,6 +509,7 @@ Both `createValiValid` and `useValiValid` accept the same options object.
 | `initial` | `ObjectSchema<S>['_output']` | required | Initial form values (stored as-is, no sanitization) |
 | `locale` | `string` | global locale | Per-instance locale override (`'en'`, `'es'`, `'pt'`, `'fr'`, `'de'`) |
 | `criteriaMode` | `'all' \| 'firstError'` | `'all'` | Return all errors or stop at first |
+| `ruleSets` | `string[]` | all checks run | Restricts validation to `.refine()`/`.superRefine()` checks tagged with a matching `{ ruleSet: '...' }`. Untagged checks always run |
 | `validateOnMount` | `boolean` | `false` | Run full validation immediately on mount |
 | `validateOnBlur` | `boolean` | `false` | Validate a field when it loses focus |
 | `validateOnSubmit` | `boolean` | `false` | Suppress per-keystroke validation until first submit |
@@ -475,6 +527,7 @@ stores — use the `$` prefix in templates. For Svelte 5, they are plain reactiv
 |---|---|---|
 | `form` | `Writable<T>` / `T` | Current form values |
 | `errors` | `Writable<FormErrors<T>>` / `FormErrors<T>` | Current validation errors per field |
+| `warnings` | `Writable<FormWarnings<T>>` / `FormWarnings<T>` | Current non-blocking (`'warning'`/`'info'`-severity) messages per field — `[]` once validated, never blocks `isValid` |
 | `isValid` | `Readable<boolean>` / `boolean` | `true` when all validated fields are null (valid) or untouched |
 | `isValidating` | `Readable<boolean>` / `boolean` | `true` while async validation is in progress |
 | `isSubmitted` | `Readable<boolean>` / `boolean` | `true` after the first `handleSubmit()` call |
@@ -504,7 +557,7 @@ stores — use the `$` prefix in templates. For Svelte 5, they are plain reactiv
 | Peer dependency | Minimum version |
 |---|---|
 | `svelte` | `4.0.0` |
-| `vali-valid` | `4.4.0` |
+| `vali-valid` | `4.7.2` |
 
 ---
 
