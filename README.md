@@ -13,7 +13,7 @@ Svelte adapter for [vali-valid](https://www.npmjs.com/package/vali-valid) v4 —
 npm install vali-valid-svelte vali-valid
 ```
 
-> **Note:** `vali-valid` must be version **≥ 4.3.0**.
+> **Note:** `vali-valid` must be version **≥ 4.4.0**.
 
 > **Breaking change vs. 1.x:** this release targets `vali-valid` v4's schema-first API
 > (`vv.object({...})`), not the v3 array-of-rules API (`validations: [...]`,
@@ -217,6 +217,33 @@ adapter's state:
 </script>
 ```
 
+### Field metadata and array-item validation
+
+```svelte
+<script>
+  import { createValiValid } from 'vali-valid-svelte';
+  import { vv } from 'vali-valid';
+
+  const schema = vv.object({
+    email: vv.string().required().email().meta({ label: 'Email', widget: 'email' }),
+    tags: vv.array(vv.string().minLength(2)).min(3, 'Need at least 3 tags'),
+  });
+
+  const { fieldMeta, validateArrayItem, validateArrayItemAsync } = createValiValid({
+    schema,
+    initial: { email: '', tags: [] },
+  });
+
+  // Auto-render a label/widget without reaching into the schema directly.
+  const emailMeta = fieldMeta('email'); // { label: 'Email', widget: 'email' }
+
+  // Live feedback on one "add tag" input before it's pushed into the array — doesn't
+  // trigger the array's own min()/max() checks, which only make sense once committed.
+  let tagInput = '';
+  $: tagError = validateArrayItem('tags', tagInput);
+</script>
+```
+
 ---
 
 ## Svelte 5 — `useValiValid`
@@ -395,6 +422,30 @@ only the returned state is plain reactive properties instead of stores (no `$` p
 </script>
 ```
 
+### Field metadata and array-item validation
+
+```svelte
+<script>
+  import { useValiValid } from 'vali-valid-svelte/svelte5';
+  import { vv } from 'vali-valid';
+
+  const schema = vv.object({
+    email: vv.string().required().email().meta({ label: 'Email', widget: 'email' }),
+    tags: vv.array(vv.string().minLength(2)).min(3, 'Need at least 3 tags'),
+  });
+
+  const vvForm = useValiValid({ schema, initial: { email: '', tags: [] } });
+
+  // Auto-render a label/widget without reaching into the schema directly.
+  const emailMeta = vvForm.fieldMeta('email'); // { label: 'Email', widget: 'email' }
+
+  // Live feedback on one "add tag" input before it's pushed into the array — doesn't
+  // trigger the array's own min()/max() checks, which only make sense once committed.
+  let tagInput = $state('');
+  let tagError = $derived(vvForm.validateArrayItem('tags', tagInput));
+</script>
+```
+
 ---
 
 ## Options
@@ -441,6 +492,9 @@ stores — use the `$` prefix in templates. For Svelte 5, they are plain reactiv
 | `trigger(field?)` | `Promise<FormErrors<T>>` | Manually trigger validation for a field or all fields |
 | `clearErrors(field?)` | `void` | Clear one field's error (or all errors) |
 | `getValues()` | `T` | Deep clone of the current form state |
+| `fieldMeta(field)` | `Record<string, unknown> \| undefined` | Whatever was passed to that field's `.meta({...})` call, or `undefined` if it never called `.meta()` |
+| `validateArrayItem(field, value)` | `string[] \| null` | Validates one array element against the field's item schema in isolation, without re-running the array's own `.min()`/`.max()`/`.arrayUnique()` checks. Throws if `field` isn't a `vv.array()` field |
+| `validateArrayItemAsync(field, value)` | `Promise<string[] \| null>` | Async counterpart of `validateArrayItem()`, for an item schema with async rules |
 | `destroy()` | `void` | Cancel pending async work and unsubscribe (called automatically on component destroy) |
 
 ---
@@ -450,7 +504,7 @@ stores — use the `$` prefix in templates. For Svelte 5, they are plain reactiv
 | Peer dependency | Minimum version |
 |---|---|
 | `svelte` | `4.0.0` |
-| `vali-valid` | `4.3.0` |
+| `vali-valid` | `4.4.0` |
 
 ---
 

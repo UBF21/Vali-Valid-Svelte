@@ -8,6 +8,18 @@ const loginSchema = vv.object({
     name: vv.string().required().minLength(3),
 });
 
+const metaArraySchema = vv.object({
+    email: vv.string().meta({ label: 'Email', widget: 'email' }),
+    name: vv.string(),
+    tags: vv.array(vv.string().minLength(2)).min(3, 'Need at least 3 tags'),
+});
+
+const asyncTagsSchema = vv.object({
+    email: vv.string(),
+    name: vv.string(),
+    tags: vv.array(vv.string().refine(async (v: string) => v !== 'banned', 'Tag is banned')),
+});
+
 describe('createValiValid', () => {
     it('initializes stores with the initial values and no errors', () => {
         const f = createValiValid({ schema: loginSchema, initial: { email: '', name: '' } });
@@ -101,5 +113,32 @@ describe('createValiValid', () => {
     it('destroy() can be called manually outside a component lifecycle without throwing', () => {
         const f = createValiValid({ schema: loginSchema, initial: { email: '', name: '' } });
         expect(() => f.destroy()).not.toThrow();
+    });
+
+    it('fieldMeta() returns the data passed to .meta() on that field, undefined without it', () => {
+        const f = createValiValid({ schema: metaArraySchema, initial: { email: '', name: '', tags: [] } });
+        expect(f.fieldMeta('email')).toEqual({ label: 'Email', widget: 'email' });
+        expect(f.fieldMeta('name')).toBeUndefined();
+        f.destroy();
+    });
+
+    it('validateArrayItem() validates one item without triggering the array\'s own min()', () => {
+        const f = createValiValid({ schema: metaArraySchema, initial: { email: '', name: '', tags: [] } });
+        expect(f.validateArrayItem('tags', 'x')).toEqual(['The field must have at least 2 characters.']);
+        expect(f.validateArrayItem('tags', 'ok')).toBeNull(); // valid item even though tags has 0 < 3 overall
+        f.destroy();
+    });
+
+    it('validateArrayItem() throws for a field that is not a vv.array()', () => {
+        const f = createValiValid({ schema: metaArraySchema, initial: { email: '', name: '', tags: [] } });
+        expect(() => f.validateArrayItem('name', 'x')).toThrow(/not a vv.array\(\) field/);
+        f.destroy();
+    });
+
+    it('validateArrayItemAsync() validates one item against an async item schema', async () => {
+        const f = createValiValid({ schema: asyncTagsSchema, initial: { email: '', name: '', tags: [] } });
+        expect(await f.validateArrayItemAsync('tags', 'banned')).toEqual(['Tag is banned']);
+        expect(await f.validateArrayItemAsync('tags', 'ok')).toBeNull();
+        f.destroy();
     });
 });

@@ -155,6 +155,24 @@ function getValuesImpl<T extends Record<string, any>>(state: FormCoreState<T>): 
     return deepClone(state.snapshot.form);
 }
 
+function fieldMetaImpl<S extends Shape, T extends Record<string, any>>(
+    config: FormCoreConfig<S, T>, field: keyof T
+): Record<string, unknown> | undefined {
+    return config.fc.fieldMeta(field as unknown as keyof S);
+}
+
+function validateArrayItemImpl<S extends Shape, T extends Record<string, any>>(
+    config: FormCoreConfig<S, T>, field: keyof T, value: unknown
+): string[] | null {
+    return config.fc.validateArrayItem(field as unknown as keyof S, value, config.parseOptions);
+}
+
+function validateArrayItemAsyncImpl<S extends Shape, T extends Record<string, any>>(
+    config: FormCoreConfig<S, T>, field: keyof T, value: unknown
+): Promise<string[] | null> {
+    return config.fc.validateArrayItemAsync(field as unknown as keyof S, value, config.parseOptions);
+}
+
 function destroyImpl<T extends Record<string, any>>(state: FormCoreState<T>): void {
     state.epoch += 1; // invalidate any in-flight async so it never writes to a destroyed core
     cancelAllAsync(state);
@@ -193,6 +211,9 @@ export function createFormCore<S extends Shape, T extends Record<string, any>>(
         trigger: (field) => triggerImpl(state, config, field),
         clearErrors: (field) => clearErrorsImpl(state, field),
         getValues: () => getValuesImpl(state),
+        fieldMeta: (field) => fieldMetaImpl(config, field),
+        validateArrayItem: (field, value) => validateArrayItemImpl(config, field, value),
+        validateArrayItemAsync: (field, value) => validateArrayItemAsyncImpl(config, field, value),
         destroy: () => destroyImpl(state),
     };
 }

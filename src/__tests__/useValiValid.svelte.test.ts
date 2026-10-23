@@ -8,6 +8,18 @@ const loginSchema = vv.object({
     name: vv.string().required().minLength(3),
 });
 
+const metaArraySchema = vv.object({
+    email: vv.string().meta({ label: 'Email', widget: 'email' }),
+    name: vv.string(),
+    tags: vv.array(vv.string().minLength(2)).min(3, 'Need at least 3 tags'),
+});
+
+const asyncTagsSchema = vv.object({
+    email: vv.string(),
+    name: vv.string(),
+    tags: vv.array(vv.string().refine(async (v: string) => v !== 'banned', 'Tag is banned')),
+});
+
 describe('useValiValid (Svelte 5 runes)', () => {
     it('initializes with isValid true and no errors', () => {
         render(TestForm, { options: { schema: loginSchema, initial: { email: '', name: '' } } });
@@ -102,5 +114,35 @@ describe('useValiValid (Svelte 5 runes)', () => {
         // getValues() is a plain (non-reactive) call to the engine and isn't re-rendered here.
         await waitFor(() => expect(screen.getByTestId('dirtyFields').textContent).toBe('["name"]'));
         expect(screen.getByTestId('errors').textContent).toBe('{"name":null}');
+    });
+
+    it('fieldMeta() returns the data passed to .meta() on that field', () => {
+        render(TestForm, { options: { schema: metaArraySchema, initial: { email: '', name: '', tags: [] } } });
+        expect(screen.getByTestId('fieldMeta-email').textContent).toBe(JSON.stringify({ label: 'Email', widget: 'email' }));
+    });
+
+    it('fieldMeta() returns undefined for a field without .meta()', () => {
+        render(TestForm, { options: { schema: loginSchema, initial: { email: '', name: '' } } });
+        expect(screen.getByTestId('fieldMeta-email').textContent).toBe('');
+    });
+
+    it('validateArrayItem() validates one item without triggering the array\'s own min()', async () => {
+        render(TestForm, { options: { schema: metaArraySchema, initial: { email: '', name: '', tags: [] } } });
+        await fireEvent.click(screen.getByTestId('validateArrayItem-invalid'));
+        await waitFor(() => expect(screen.getByTestId('arrayItemResult').textContent).toContain('at least 2 characters'));
+        await fireEvent.click(screen.getByTestId('validateArrayItem-valid'));
+        await waitFor(() => expect(screen.getByTestId('arrayItemResult').textContent).toBe('null'));
+    });
+
+    it('validateArrayItem() throws for a field that is not a vv.array()', async () => {
+        render(TestForm, { options: { schema: metaArraySchema, initial: { email: '', name: '', tags: [] } } });
+        await fireEvent.click(screen.getByTestId('validateArrayItem-nonArray'));
+        await waitFor(() => expect(screen.getByTestId('arrayItemResult').textContent).toContain('not a vv.array() field'));
+    });
+
+    it('validateArrayItemAsync() validates one item against an async item schema', async () => {
+        render(TestForm, { options: { schema: asyncTagsSchema, initial: { email: '', name: '', tags: [] } } });
+        await fireEvent.click(screen.getByTestId('validateArrayItemAsync'));
+        await waitFor(() => expect(screen.getByTestId('arrayItemAsyncResult').textContent).toContain('Tag is banned'));
     });
 });

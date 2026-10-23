@@ -9,6 +9,8 @@
     let nameInput: string = $state('');
     let emailInput: string = $state('');
     let triggerResult: any = $state(undefined);
+    let arrayItemResult: any = $state(undefined);
+    let arrayItemAsyncResult: any = $state(undefined);
 </script>
 
 <div>
@@ -22,6 +24,9 @@
     <span data-testid="dirtyFields">{JSON.stringify(Array.from(form.dirtyFields))}</span>
     <span data-testid="getValues">{JSON.stringify(form.getValues())}</span>
     <span data-testid="triggerResult">{JSON.stringify(triggerResult)}</span>
+    <span data-testid="fieldMeta-email">{JSON.stringify(form.fieldMeta('email'))}</span>
+    <span data-testid="arrayItemResult">{JSON.stringify(arrayItemResult)}</span>
+    <span data-testid="arrayItemAsyncResult">{JSON.stringify(arrayItemAsyncResult)}</span>
 
     <button data-testid="validate" onclick={() => form.validate()}>validate</button>
     <button data-testid="reset" onclick={() => form.reset()}>reset</button>
@@ -40,4 +45,8 @@
     <button data-testid="blur-email" onclick={() => form.handleBlur('email')}>blur email</button>
     <button data-testid="setServerErrors" onclick={() => form.setServerErrors({ email: ['server error'] })}>setServerErrors</button>
     <button data-testid="setValues" onclick={() => form.setValues({ name: 'serverName' })}>setValues</button>
+    <button data-testid="validateArrayItem-valid" onclick={() => { arrayItemResult = form.validateArrayItem('tags', 'ok'); }}>validateArrayItem valid</button>
+    <button data-testid="validateArrayItem-invalid" onclick={() => { arrayItemResult = form.validateArrayItem('tags', 'x'); }}>validateArrayItem invalid</button>
+    <button data-testid="validateArrayItem-nonArray" onclick={() => { try { form.validateArrayItem('name', 'x'); } catch (e) { arrayItemResult = (e as Error).message; } }}>validateArrayItem non-array</button>
+    <button data-testid="validateArrayItemAsync" onclick={async () => { arrayItemAsyncResult = await form.validateArrayItemAsync('tags', 'banned'); }}>validateArrayItemAsync</button>
 </div>

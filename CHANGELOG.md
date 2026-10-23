@@ -3,6 +3,22 @@
 All notable changes to vali-valid-svelte are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
+## [2.1.0] — 2026-10-22
+
+### Added
+- `fieldMeta(field)` on both `createValiValid` and `useValiValid` — returns whatever was passed
+  to that field's `.meta({...})` call (or `undefined` if it never called `.meta()`), via
+  `FormController.fieldMeta()` (`vali-valid@4.4.0`). Lets a form UI auto-render a label/
+  placeholder/widget without reaching into schema internals.
+- `validateArrayItem(field, value)` / `validateArrayItemAsync(field, value)` on both adapters —
+  validates one array element against the field's item schema in isolation (e.g. live feedback on
+  an "add tag" input before it's pushed into the array), without re-running the whole array's own
+  `.min()`/`.max()`/`.arrayUnique()` checks. Throws if `field` isn't a `vv.array()` field. Both are
+  thin passthroughs to `FormController.validateArrayItem()`/`validateArrayItemAsync()`.
+
+### Notes
+- `peerDependencies.vali-valid` requires `>=4.4.0`.
+
 ## [2.0.0] — 2026-10-21
 
 ### Breaking

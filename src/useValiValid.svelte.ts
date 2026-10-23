@@ -26,6 +26,9 @@ export interface UseValiValidReturn<T extends Record<string, any>> {
     trigger(field?: keyof T): Promise<FormErrors<T>>;
     clearErrors(field?: keyof T): void;
     getValues(): T;
+    fieldMeta(field: keyof T): Record<string, unknown> | undefined;
+    validateArrayItem(field: keyof T, value: unknown): string[] | null;
+    validateArrayItemAsync(field: keyof T, value: unknown): Promise<string[] | null>;
     destroy(): void;
 }
 
@@ -69,6 +72,9 @@ export function useValiValid<S extends Shape>(
         trigger: core.trigger,
         clearErrors: core.clearErrors,
         getValues: core.getValues,
+        fieldMeta: core.fieldMeta,
+        validateArrayItem: core.validateArrayItem,
+        validateArrayItemAsync: core.validateArrayItemAsync,
         destroy: core.destroy,
     };
 }
