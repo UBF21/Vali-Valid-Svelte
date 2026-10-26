@@ -40,7 +40,7 @@
   ],
   "author": "Felipe Rafael Montenegro Morriberon <teabajo_ubf@hotmail.com>",
   "license": "MIT",
-  "homepage": "https://vali-valid-docs.netlify.app/svelte",
+  "homepage": "https://vali-valid-docs.netlify.app/docs/adapters/svelte/guides/quickstart",
   "bugs": {
     "url": "https://github.com/UBF21/Vali-Valid-Svelte/issues"
   },

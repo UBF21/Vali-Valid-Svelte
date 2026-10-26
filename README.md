@@ -192,8 +192,10 @@ Details: [array-fields.md](docs/guides/en/array-fields.md).
 
 ## Documentation
 
-- **Guides** (concepts, walkthroughs): [`docs/guides/en/`](docs/guides/en/) · [`docs/guides/es/`](docs/guides/es/)
-- **API reference** (every option, every returned property/method): [`docs/api/en/`](docs/api/en/) · [`docs/api/es/`](docs/api/es/)
+📖 **Live docs site:** [vali-valid-docs.netlify.app/docs/adapters/svelte/guides/quickstart](https://vali-valid-docs.netlify.app/docs/adapters/svelte/guides/quickstart)
+
+- **Guides** (concepts, walkthroughs): [live](https://vali-valid-docs.netlify.app/docs/adapters/svelte/guides/quickstart) · [`docs/guides/en/`](docs/guides/en/) · [`docs/guides/es/`](docs/guides/es/)
+- **API reference** (every option, every returned property/method): [live](https://vali-valid-docs.netlify.app/docs/adapters/svelte/api/create-vali-valid) · [`docs/api/en/`](docs/api/en/) · [`docs/api/es/`](docs/api/es/)
 
 | Guide | |
 |---|---|
