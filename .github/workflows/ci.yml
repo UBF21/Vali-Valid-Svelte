@@ -1,0 +1,152 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+      - uses: github/codeql-action/analyze@v3
+
+  # --omit=dev: vali-valid-svelte has no runtime dependencies of its own (vali-valid/svelte are
+  # peerDependencies) -- a CVE in a devDependency never reaches a consumer's node_modules.
+  sca:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.x"
+          cache: npm
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.x"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["20.x", "22.x", "24.x"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.x"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Verificar que los exports de package.json resuelven a archivos reales
+        run: |
+          node -e "
+          const fs = require('fs');
+          const path = require('path');
+          const pkg = require('./package.json');
+          let missing = [];
+          for (const [subpath, cond] of Object.entries(pkg.exports)) {
+            for (const key of ['import', 'require', 'default', 'svelte', 'types']) {
+              const file = cond[key];
+              if (!file) continue;
+              if (!fs.existsSync(path.resolve(file))) missing.push(subpath + ' -> ' + file);
+            }
+          }
+          if (missing.length) {
+            console.error('Faltan archivos de build para estos exports:\n' + missing.join('\n'));
+            process.exit(1);
+          }
+          console.log('Los ' + Object.keys(pkg.exports).length + ' exports de package.json resuelven a archivos reales.');
+          "
+      - name: Smoke import — ESM y CJS del entry principal
+        run: |
+          node --input-type=module -e "import('./dist/esm/index.mjs').then(m => { if (Object.keys(m).length === 0) throw new Error('ESM export vacio'); console.log('ESM OK'); })"
+          node -e "const m = require('./dist/cjs/index.js'); if (Object.keys(m).length === 0) throw new Error('CJS export vacio'); console.log('CJS OK');"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+
+  pack-verify:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.x"
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: npm pack --dry-run y verificar contenido del tarball
+        run: |
+          FILES=$(npm pack --dry-run --json | node -e "process.stdin.resume();let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const j=JSON.parse(d);console.log(j[0].files.map(f=>f.path).join('\n'));})")
+          echo "$FILES"
+          for expected in "README.md" "dist/esm/index.mjs" "dist/cjs/index.js" "src/useValiValid.svelte.ts"; do
+            echo "$FILES" | grep -qF "$expected" || { echo "Falta '$expected' en el tarball publicable"; exit 1; }
+          done
+          echo "Tarball contiene todos los archivos esperados."
+
+  ci-ok:
+    if: always()
+    needs: [secret-scan, sast, sca, typecheck, test, build, pack-verify]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar que ningun job gateado fallo
+        run: |
+          echo '${{ toJSON(needs) }}' | node -e "
+          const data = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+          const failed = Object.entries(data).filter(([, v]) => v.result !== 'success');
+          if (failed.length) {
+            console.error('Jobs fallidos: ' + failed.map(([k]) => k).join(', '));
+            process.exit(1);
+          }
+          console.log('Todos los jobs gateados pasaron.');
+          "
